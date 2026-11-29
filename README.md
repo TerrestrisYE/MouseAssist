@@ -67,8 +67,10 @@ cd MouseAssist
 - With Universal Control, the wheel is not reversed while the pointer is on an iPad. Universal Control
   takes mouse input straight from the HID event system, below WindowServer and every event tap
   (session or HID level), so no event-tap utility such as MouseAssist, Scroll Reverser or LinearMouse
-  can change what reaches the iPad. The iPad applies its own Natural Scrolling setting, which iPadOS
-  shares between mouse and trackpad.
+  can change what reaches the iPad. Instead, turn off Natural Scrolling on the iPad (Settings →
+  General → Trackpad & Mouse) and the iPad reverses the wheel itself. In testing with macOS 27.2, the
+  Mac's trackpad kept its direction on the iPad after that change. A trackpad connected to the iPad
+  directly does follow the switch, because iPadOS uses one switch for both mouse and trackpad.
 - The app exclusion list can only be changed in the source and rebuilt; scroll reversal still
   applies inside excluded apps.
 
