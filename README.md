@@ -64,6 +64,11 @@ cd MouseAssist
 - Detecting the last Space uses a private, read-only macOS Spaces call. If a future macOS changes it,
   the edge glow stops appearing; switching itself is unaffected.
 - Horizontal scrolling is never reversed.
+- With Universal Control, the wheel is not reversed while the pointer is on an iPad. Universal Control
+  takes mouse input straight from the HID event system, below WindowServer and every event tap
+  (session or HID level), so no event-tap utility such as MouseAssist, Scroll Reverser or LinearMouse
+  can change what reaches the iPad. The iPad applies its own Natural Scrolling setting, which iPadOS
+  shares between mouse and trackpad.
 - The app exclusion list can only be changed in the source and rebuilt; scroll reversal still
   applies inside excluded apps.
 
