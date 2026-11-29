@@ -14,6 +14,7 @@ who forges a mouse gesture or edits its settings gets nothing more than "switch 
 | Keyboard | The tap **never sees keyboard events** |
 | Modifying events | Only the three vertical delta fields of scroll-wheel events |
 | Holding back events | Only right-button events while a gesture may be in progress (see below) |
+| Frontmost app | Reads the frontmost app's bundle identifier (`NSWorkspace`, no extra permission) only to compare it with a compiled-in exclusion list; while an excluded app is frontmost, right-button events pass through untouched. Not stored, not logged |
 | Keys it sends | Only the macOS default keys of a fixed allowlist of system shortcuts, hard-coded in the app (Mission Control, Application Windows, Show Desktop, Move Left/Right a Space, Move Focus to Next Window, Show Spotlight Search, Turn Dock Hiding On/Off, Switch to Desktop 1–9) |
 | Network | No networking code, no auto-update |
 | Running commands or scripts | None (does not link NSTask, `system`, `posix_spawn` or NSAppleScript) |

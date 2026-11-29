@@ -16,6 +16,14 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MouseAssist
 // Tags events we post ourselves so the tap lets them through untouched.
 private let syntheticMarker: Int64 = 0x4D6F_7573
 
+// Apps that use right-button drags themselves (camera control in games and 3D
+// tools). While one of them is the frontmost app, right-button events pass
+// straight through and no gesture fires. Fixed at compile time, like the
+// shortcut list (see SECURITY.md); add a bundle identifier here and rebuild.
+private let gestureExcludedBundleIDs: Set<String> = [
+    "unity.Squad.Kerbal Space Program",   // Kerbal Space Program: right-drag turns the camera
+]
+
 private enum Direction: String, CaseIterable {
     case up, down, left, right
 
@@ -254,6 +262,7 @@ final class InputHook {
         var gestures = true
         var trigger = GestureTrigger.duringDrag
         var distance = CGFloat(defaultGestureDistance)
+        var frontmostExcluded = false
     }
 
     // Written from the menu on the main thread, read on the tap thread.
@@ -272,6 +281,12 @@ final class InputHook {
     fileprivate var trigger: GestureTrigger {
         get { settings.withLock { $0.trigger } }
         set { settings.withLock { $0.trigger = newValue } }
+    }
+
+    // Whether the frontmost app is in gestureExcludedBundleIDs; set from the main thread.
+    var frontmostExcluded: Bool {
+        get { settings.withLock { $0.frontmostExcluded } }
+        set { settings.withLock { $0.frontmostExcluded = newValue } }
     }
 
     // Minimum drag distance (points) before a right-button drag counts as a gesture.
@@ -342,7 +357,7 @@ final class InputHook {
         case .scrollWheel:
             if current.reverseScroll { reverseIfMouseWheel(event) }
 
-        case .rightMouseDown where current.gestures:
+        case .rightMouseDown where current.gestures && !current.frontmostExcluded:
             // Hold the press back until we know whether this is a click or a
             // gesture; otherwise the context menu would open under the drag.
             tracking = true
@@ -477,12 +492,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hook.gestureDistance = CGFloat(gestureDistances.contains(distance) ? distance : defaultGestureDistance)
         edgeGlowEnabled = defaults.bool(forKey: Pref.edgeGlow)
         hook.onGesture = { [weak self] in self?.handleGesture($0, triggeredAt: $1) }
+        watchFrontmostApp()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "computermouse", accessibilityDescription: "MouseAssist")
 
         startWhenTrusted()
         rebuildMenu()
+    }
+
+    /// Keeps InputHook.frontmostExcluded in step with the frontmost app. Only its
+    /// bundle identifier is compared with the compiled-in list; nothing is stored or logged.
+    private func watchFrontmostApp() {
+        let workspace = NSWorkspace.shared
+        let update: (NSRunningApplication?) -> Void = { [weak self] app in
+            self?.hook.frontmostExcluded = app?.bundleIdentifier.map(gestureExcludedBundleIDs.contains) ?? false
+        }
+        update(workspace.frontmostApplication)
+        workspace.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            update(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

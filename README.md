@@ -22,6 +22,11 @@ A small macOS menu bar utility that does two things:
    menus still work (they open on release). When a Move Left/Right a Space gesture has no Space left
    to go to, that edge of the screen glows briefly.
 
+   Apps that use right-button drags themselves are excluded: while one of them is the frontmost app,
+   right-button events pass straight through. The list is compiled in (`gestureExcludedBundleIDs` in
+   `Sources/main.swift`); it currently holds Kerbal Space Program, whose editor turns the camera with
+   a right-drag.
+
 Each feature, plus Launch at Login (off by default), can be toggled from the menu bar icon.
 The interface follows the system language (English and Simplified Chinese).
 
@@ -51,13 +56,16 @@ cd MouseAssist
   macOS and has to be turned on under Keyboard Shortcuts → Mission Control first.
 - Arbitrary key combinations cannot be assigned, by design (see SECURITY.md).
 - macOS ignores ⌃↓ in fullscreen apps, so dragging down has no effect there.
-- While Right-Drag Gestures is on, every right-button drag is taken over, so apps that use right-drag
-  themselves (3D and CAD tools, some games, browser mouse-gesture extensions) no longer receive it.
+- While Right-Drag Gestures is on, every right-button drag outside the excluded apps is taken over, so
+  other apps that use right-drag themselves (3D and CAD tools, some games, browser mouse-gesture
+  extensions) no longer receive it.
   Pressing the right button, holding, and releasing over a context menu item does not work either,
   because the context menu only opens on release. Turn the feature off from the menu when you need either.
 - Detecting the last Space uses a private, read-only macOS Spaces call. If a future macOS changes it,
   the edge glow stops appearing; switching itself is unaffected.
 - Horizontal scrolling is never reversed.
+- The app exclusion list can only be changed in the source and rebuilt; scroll reversal still
+  applies inside excluded apps.
 
 ## Security
 
