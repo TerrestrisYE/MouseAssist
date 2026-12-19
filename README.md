@@ -4,7 +4,8 @@ A small macOS menu bar utility that does two things:
 
 1. **Reverses the mouse wheel.** Only vertical scrolling from a regular mouse wheel is reversed;
    trackpads and Magic Mouse keep the system direction.
-2. **Right-button drag gestures:**
+2. **Two-button drag gestures:** hold both mouse buttons down (press them together, in either
+   order) and drag:
 
    | Gesture | System shortcut it fires |
    |---|---|
@@ -18,14 +19,16 @@ A small macOS menu bar utility that does two things:
 
    By default a gesture fires as soon as the drag covers 40 points in a clear direction; the rest of
    that drag is ignored. The menu can switch it to fire on release instead, and set the distance
-   (20–80 points). Releasing before the distance is reached counts as a normal right click, so context
-   menus still work (they open on release). When a Move Left/Right a Space gesture has no Space left
-   to go to, that edge of the screen glows briefly.
+   (20–80 points). Releasing both buttons before the distance is reached does nothing. When a Move
+   Left/Right a Space gesture has no Space left to go to, that edge of the screen glows briefly.
 
-   Apps that use right-button drags themselves are excluded: while one of them is the frontmost app,
-   right-button events pass straight through. The list is compiled in (`gestureExcludedBundleIDs` in
-   `Sources/main.swift`); it currently holds Kerbal Space Program, whose editor turns the camera with
-   a right-drag.
+   Ordinary clicks and single-button drags, left or right, still reach apps, so apps that use
+   right-drag themselves keep it. To tell a two-button press from a one-button one, MouseAssist holds
+   each press back until the other button joins, the button is released, the pointer moves more than
+   5 points, or 80 ms pass, whichever comes first; then the press is posted again unchanged.
+
+   Apps listed in `gestureExcludedBundleIDs` (`Sources/main.swift`, compiled in) get every button
+   event untouched and with no wait while they are frontmost. It currently holds Kerbal Space Program.
 
 Each feature, plus Launch at Login (off by default), can be toggled from the menu bar icon.
 The interface follows the system language (English and Simplified Chinese).
@@ -56,11 +59,11 @@ cd MouseAssist
   macOS and has to be turned on under Keyboard Shortcuts → Mission Control first.
 - Arbitrary key combinations cannot be assigned, by design (see SECURITY.md).
 - macOS ignores ⌃↓ in fullscreen apps, so dragging down has no effect there.
-- While Right-Drag Gestures is on, every right-button drag outside the excluded apps is taken over, so
-  other apps that use right-drag themselves (3D and CAD tools, some games, browser mouse-gesture
-  extensions) no longer receive it.
-  Pressing the right button, holding, and releasing over a context menu item does not work either,
-  because the context menu only opens on release. Turn the feature off from the menu when you need either.
+- While Two-Button Drag Gestures is on, a mouse button press reaches apps up to 80 ms late if the
+  pointer stays still and the button stays down (a quick click arrives on release, and a drag as soon
+  as it moves 5 points). Apps that need instant presses (games) belong in the exclusion list; or turn
+  the feature off from the menu.
+- Apps that use a drag with both buttons held themselves no longer receive it.
 - Detecting the last Space uses a private, read-only macOS Spaces call. If a future macOS changes it,
   the edge glow stops appearing; switching itself is unaffected.
 - Horizontal scrolling is never reversed.

@@ -7,7 +7,7 @@
 /* Menu item */
 "Open Accessibility Settings…" = "打开辅助功能设置…";
 "Reverse Mouse Wheel" = "反转鼠标滚轮";
-"Right-Drag Gestures" = "右键拖动手势";
+"Two-Button Drag Gestures" = "左右键同按拖动手势";
 "Edge Glow When No More Spaces" = "切换到头时边缘闪光";
 "Launch at Login" = "登录时启动";
 "Quit MouseAssist" = "退出 MouseAssist";
@@ -19,7 +19,7 @@
 "Nothing" = "无动作";
 "Trigger" = "触发时机";
 "While Dragging" = "拖动超过触发距离时";
-"On Release" = "松开右键时";
+"On Release" = "松开按键时";
 "Gesture Distance" = "触发距离";
 
 /* Gesture distance in points */

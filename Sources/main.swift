@@ -1,8 +1,9 @@
 // MouseAssist: a menu bar utility that reverses the mouse wheel and turns
-// right-button drags into the system's Mission Control and Spaces shortcuts.
+// drags with both mouse buttons held into the system's Mission Control and
+// Spaces shortcuts.
 //
 // Security design (details in SECURITY.md): one session-level event tap that
-// only sees right-button and scroll-wheel events, a fixed set of actions
+// only sees left- and right-button and scroll-wheel events, a fixed set of actions
 // decided at compile time, no network access, no scripting, no imported
 // configuration, no entitlements.
 
@@ -16,12 +17,13 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MouseAssist
 // Tags events we post ourselves so the tap lets them through untouched.
 private let syntheticMarker: Int64 = 0x4D6F_7573
 
-// Apps that use right-button drags themselves (camera control in games and 3D
-// tools). While one of them is the frontmost app, right-button events pass
-// straight through and no gesture fires. Fixed at compile time, like the
+// Apps that should get every mouse button event untouched (games and 3D tools
+// that use both buttons, or need left clicks without the short chord wait).
+// While one of them is the frontmost app, button events pass straight through
+// and no gesture fires. Fixed at compile time, like the
 // shortcut list (see SECURITY.md); add a bundle identifier here and rebuild.
 private let gestureExcludedBundleIDs: Set<String> = [
-    "unity.Squad.Kerbal Space Program",   // Kerbal Space Program: right-drag turns the camera
+    "unity.Squad.Kerbal Space Program",   // Kerbal Space Program: mouse-driven camera and editor
 ]
 
 private enum Direction: String, CaseIterable {
@@ -143,7 +145,7 @@ private enum Pref {
     static let edgeGlow = "edgeGlow"
 }
 
-// When a right-button drag turns into a gesture.
+// When a two-button drag turns into a gesture.
 private enum GestureTrigger: String, CaseIterable {
     case duringDrag  // as soon as the drag is long enough in a clear direction
     case onRelease   // when the button is released
@@ -289,7 +291,7 @@ final class InputHook {
         set { settings.withLock { $0.frontmostExcluded = newValue } }
     }
 
-    // Minimum drag distance (points) before a right-button drag counts as a gesture.
+    // Minimum drag distance (points) before a two-button drag counts as a gesture.
     var gestureDistance: CGFloat {
         get { settings.withLock { $0.distance } }
         set { settings.withLock { $0.distance = newValue } }
@@ -299,19 +301,37 @@ final class InputHook {
     // Gets the direction and the timestamp of the event that completed the gesture.
     fileprivate var onGesture: ((Direction, CGEventTimestamp) -> Void)?
 
+    private enum Button { case left, right }
+    private enum Action { case down, dragged, up }
+
+    private enum Phase {
+        case idle
+        // The first button of a possible chord is down; its press is held back
+        // until the other button joins (a gesture) or it turns out to be an
+        // ordinary click, drag or long press (the press is posted again).
+        case pending(Button, CGEvent)
+        // Both buttons went down: a gesture. Everything is swallowed until
+        // the buttons still in the set are released.
+        case chord(Set<Button>)
+    }
+
     private var tap: CFMachPort?
     // Only touched on the tap thread.
-    private var tracking = false
+    private var runLoop: CFRunLoop?
+    private var phase = Phase.idle
+    private var holdTimer: CFRunLoopTimer?
     private var fired = false
     private var origin = CGPoint.zero
-    private var pendingDown: CGEvent?
+    // Buttons seen going down and not yet up, whatever happened to their events.
+    private var held: Set<Button> = []
 
     var isRunning: Bool { tap != nil }
 
     func start() -> Bool {
         if tap != nil { return true }
         // Mouse-only mask: the tap never sees keyboard events.
-        let types: [CGEventType] = [.rightMouseDown, .rightMouseDragged, .rightMouseUp, .scrollWheel]
+        let types: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                                    .rightMouseDown, .rightMouseDragged, .rightMouseUp, .scrollWheel]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -324,8 +344,9 @@ final class InputHook {
         self.tap = tap
 
         // The tap runs on its own thread so a busy main thread (menus, overlays)
-        // can never stall right clicks and scrolling across the whole system.
+        // can never stall clicks and scrolling across the whole system.
         let thread = Thread {
+            self.runLoop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
             CGEvent.tapEnable(tap: tap, enable: true)
             CFRunLoopRun()
@@ -348,7 +369,9 @@ final class InputHook {
             // Events went past unseen while the tap was off, so the release of
             // a press we were holding back may already be gone. Drop that press
             // instead of swallowing the drags and release of a later one.
-            resetTracking()
+            cancelHoldTimer()
+            phase = .idle
+            held = []
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
@@ -357,59 +380,137 @@ final class InputHook {
         }
         let current = settings.withLock { $0 }
 
+        let button: Button
+        let action: Action
         switch type {
         case .scrollWheel:
             if current.reverseScroll { reverseIfMouseWheel(event) }
+            return Unmanaged.passUnretained(event)
+        case .leftMouseDown: (button, action) = (.left, .down)
+        case .leftMouseDragged: (button, action) = (.left, .dragged)
+        case .leftMouseUp: (button, action) = (.left, .up)
+        case .rightMouseDown: (button, action) = (.right, .down)
+        case .rightMouseDragged: (button, action) = (.right, .dragged)
+        case .rightMouseUp: (button, action) = (.right, .up)
+        default: return Unmanaged.passUnretained(event)
+        }
 
-        case .rightMouseDown where current.gestures && !current.frontmostExcluded:
-            // Hold the press back until we know whether this is a click or a
-            // gesture; otherwise the context menu would open under the drag.
-            tracking = true
-            fired = false
-            origin = event.location
-            pendingDown = event.copy()
-            return nil
-
-        case .rightMouseDown:
-            // Gestures are off or the frontmost app keeps right-drags: this
-            // press passes through, and so must its drags and release, even if
-            // an earlier press was never seen to end.
-            resetTracking()
-
-        case .rightMouseDragged where tracking:
-            // Fire once, as soon as the drag is long enough and clearly heading
-            // one way; the rest of the drag is ignored.
-            if current.trigger == .duringDrag, !fired,
-               let direction = direction(to: event.location, minimum: current.distance, dominance: 2) {
-                fired = true
-                pendingDown = nil
-                report(direction, at: event.timestamp)
-            }
-            return nil
-
-        case .rightMouseUp where tracking:
-            tracking = false
-            if fired { return nil }
-            // On release (or a drag that never had a clear direction): the
-            // longer axis decides; too short a drag is an ordinary click.
-            guard let direction = direction(to: event.location, minimum: current.distance, dominance: 1) else {
-                replayClick(proxy: proxy, up: event)
+        switch action {
+        case .down:
+            let otherHeld = !held.isDisjoint(with: [button == .left ? .right : .left])
+            held.insert(button)
+            switch phase {
+            case .pending(let first, _) where first != button:
+                // The other button joined in time: a gesture. Neither press
+                // reaches any app.
+                cancelHoldTimer()
+                phase = .chord([first, button])
+                fired = false
+                origin = event.location
                 return nil
+            case .pending:
+                // A second press of the same button means its release went by
+                // unseen; let the old press go and start over.
+                flushPendingPress(proxy: proxy)
+            case .chord(var down):
+                down.insert(button)
+                phase = .chord(down)
+                return nil
+            case .idle:
+                break
             }
-            pendingDown = nil
-            report(direction, at: event.timestamp)
+            // The other button is already down and went through to an app, or
+            // gestures do not apply: an ordinary press.
+            guard current.gestures, !current.frontmostExcluded, !otherHeld else { break }
+            phase = .pending(button, event.copy() ?? event)
+            origin = event.location
+            startHoldTimer()
             return nil
 
-        default:
-            break
+        case .dragged:
+            switch phase {
+            case .pending:
+                // A small wobble while pressing both buttons is fine; beyond
+                // that this is an ordinary drag, which starts from the original
+                // press point.
+                if hypot(event.location.x - origin.x, event.location.y - origin.y) <= chordSlop { return nil }
+                flushPendingPress(proxy: proxy, then: event)
+                return nil
+            case .chord:
+                // Fire once, as soon as the drag is long enough and clearly
+                // heading one way; the rest of the drag is ignored.
+                if current.trigger == .duringDrag, !fired,
+                   let direction = direction(to: event.location, minimum: current.distance, dominance: 2) {
+                    fired = true
+                    report(direction, at: event.timestamp)
+                }
+                return nil
+            case .idle:
+                break
+            }
+
+        case .up:
+            held.remove(button)
+            switch phase {
+            case .pending(let first, _) where first == button:
+                // Released alone and before the chord window ran out: an
+                // ordinary click, posted again unchanged.
+                flushPendingPress(proxy: proxy, then: event)
+                return nil
+            case .chord(var down):
+                // On release (or a drag that never had a clear direction): the
+                // longer axis decides when the first button comes up.
+                if !fired,
+                   let direction = direction(to: event.location, minimum: current.distance, dominance: 1) {
+                    report(direction, at: event.timestamp)
+                }
+                fired = true
+                down.remove(button)
+                phase = down.isEmpty ? .idle : .chord(down)
+                return nil
+            case .pending, .idle:
+                break
+            }
         }
         return Unmanaged.passUnretained(event)
     }
 
-    private func resetTracking() {
-        tracking = false
-        fired = false
-        pendingDown = nil
+    // The held-back press waits this long for the other button.
+    private let chordWindow: CFTimeInterval = 0.08
+    // How far the pointer may move (points) while waiting for the other button.
+    private let chordSlop: CGFloat = 5
+
+    private func startHoldTimer() {
+        cancelHoldTimer()
+        guard let runLoop else { return }
+        let timer = CFRunLoopTimerCreateWithHandler(
+            kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + chordWindow, 0, 0, 0
+        ) { [weak self] _ in
+            // A long press: let it through so press-and-hold still works.
+            guard let self, case .pending(_, let down) = self.phase else { return }
+            self.phase = .idle
+            self.holdTimer = nil
+            down.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
+            down.post(tap: .cgSessionEventTap)
+        }
+        CFRunLoopAddTimer(runLoop, timer, .commonModes)
+        holdTimer = timer
+    }
+
+    private func cancelHoldTimer() {
+        if let holdTimer { CFRunLoopTimerInvalidate(holdTimer) }
+        holdTimer = nil
+    }
+
+    /// Posts the held-back press again, followed by `next` if given, in order.
+    private func flushPendingPress(proxy: CGEventTapProxy, then next: CGEvent? = nil) {
+        cancelHoldTimer()
+        guard case .pending(_, let down) = phase else { return }
+        phase = .idle
+        for event in [down, next?.copy()].compactMap({ $0 }) {
+            event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
+            event.tapPostEvent(proxy)
+        }
     }
 
     // Trackpad and Magic Mouse scrolls always carry a scroll or momentum phase;
@@ -439,15 +540,6 @@ final class InputHook {
 
     private func report(_ direction: Direction, at timestamp: CGEventTimestamp) {
         DispatchQueue.main.async { [weak self] in self?.onGesture?(direction, timestamp) }
-    }
-
-    private func replayClick(proxy: CGEventTapProxy, up: CGEvent) {
-        guard let down = pendingDown, let up = up.copy() else { return }
-        pendingDown = nil
-        for event in [down, up] {
-            event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
-            event.tapPostEvent(proxy)
-        }
     }
 }
 
@@ -621,7 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(NSLocalizedString("Reverse Mouse Wheel", comment: "Menu item"),
                           #selector(toggleScroll), on: hook.reverseScroll))
-        menu.addItem(item(NSLocalizedString("Right-Drag Gestures", comment: "Menu item"),
+        menu.addItem(item(NSLocalizedString("Two-Button Drag Gestures", comment: "Menu item"),
                           #selector(toggleGestures), on: hook.gesturesEnabled))
 
         let triggerMenu = NSMenu()
