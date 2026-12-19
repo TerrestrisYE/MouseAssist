@@ -24,6 +24,7 @@ private let syntheticMarker: Int64 = 0x4D6F_7573
 // shortcut list (see SECURITY.md); add a bundle identifier here and rebuild.
 private let gestureExcludedBundleIDs: Set<String> = [
     "unity.Squad.Kerbal Space Program",   // Kerbal Space Program: mouse-driven camera and editor
+    "com.moonlight-stream.Moonlight",     // Moonlight: game streaming; the remote machine gets every click as is
 ]
 
 private enum Direction: String, CaseIterable {

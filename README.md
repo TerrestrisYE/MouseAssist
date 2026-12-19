@@ -28,7 +28,8 @@ A small macOS menu bar utility that does two things:
    comes first; then the press (and the latest drag position) is posted again unchanged.
 
    Apps listed in `gestureExcludedBundleIDs` (`Sources/main.swift`, compiled in) get every button
-   event untouched and with no wait while they are frontmost. It currently holds Kerbal Space Program.
+   event untouched and with no wait while they are frontmost. It currently holds Kerbal Space Program
+   and Moonlight (game streaming).
 
 Each feature, plus Launch at Login (off by default), can be toggled from the menu bar icon.
 The interface follows the system language (English and Simplified Chinese).
