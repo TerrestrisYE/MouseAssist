@@ -307,9 +307,10 @@ final class InputHook {
     private enum Phase {
         case idle
         // The first button of a possible chord is down; its press is held back
-        // until the other button joins (a gesture) or it turns out to be an
-        // ordinary click, drag or long press (the press is posted again).
-        case pending(Button, CGEvent)
+        // until the other button joins (a gesture), it is released or the chord
+        // window runs out (an ordinary click, drag or long press: the press and
+        // the latest drag are posted again).
+        case pending(Button, down: CGEvent, lastDrag: CGEvent?)
         // Both buttons went down: a gesture. Everything is swallowed until
         // the buttons still in the set are released.
         case chord(Set<Button>)
@@ -400,13 +401,12 @@ final class InputHook {
             let otherHeld = !held.isDisjoint(with: [button == .left ? .right : .left])
             held.insert(button)
             switch phase {
-            case .pending(let first, _) where first != button:
-                // The other button joined in time: a gesture. Neither press
-                // reaches any app.
+            case .pending(let first, _, _) where first != button:
+                // The other button joined in time: a gesture, measured from the
+                // first press. Neither press reaches any app.
                 cancelHoldTimer()
                 phase = .chord([first, button])
                 fired = false
-                origin = event.location
                 return nil
             case .pending:
                 // A second press of the same button means its release went by
@@ -422,19 +422,18 @@ final class InputHook {
             // The other button is already down and went through to an app, or
             // gestures do not apply: an ordinary press.
             guard current.gestures, !current.frontmostExcluded, !otherHeld else { break }
-            phase = .pending(button, event.copy() ?? event)
+            phase = .pending(button, down: event.copy() ?? event, lastDrag: nil)
             origin = event.location
             startHoldTimer()
             return nil
 
         case .dragged:
             switch phase {
-            case .pending:
-                // A small wobble while pressing both buttons is fine; beyond
-                // that this is an ordinary drag, which starts from the original
-                // press point.
-                if hypot(event.location.x - origin.x, event.location.y - origin.y) <= chordSlop { return nil }
-                flushPendingPress(proxy: proxy, then: event)
+            case .pending(let first, let down, _):
+                // The pointer often moves while both buttons go down, so moving
+                // does not end the wait. Keep the latest position for when the
+                // press is let through.
+                phase = .pending(first, down: down, lastDrag: event.copy())
                 return nil
             case .chord:
                 // Fire once, as soon as the drag is long enough and clearly
@@ -452,7 +451,7 @@ final class InputHook {
         case .up:
             held.remove(button)
             switch phase {
-            case .pending(let first, _) where first == button:
+            case .pending(let first, _, _) where first == button:
                 // Released alone and before the chord window ran out: an
                 // ordinary click, posted again unchanged.
                 flushPendingPress(proxy: proxy, then: event)
@@ -475,10 +474,9 @@ final class InputHook {
         return Unmanaged.passUnretained(event)
     }
 
-    // The held-back press waits this long for the other button.
-    private let chordWindow: CFTimeInterval = 0.08
-    // How far the pointer may move (points) while waiting for the other button.
-    private let chordSlop: CGFloat = 5
+    // The held-back press waits this long for the other button. Measured
+    // two-button presses landed 1–13 ms apart.
+    private let chordWindow: CFTimeInterval = 0.04
 
     private func startHoldTimer() {
         cancelHoldTimer()
@@ -487,11 +485,13 @@ final class InputHook {
             kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + chordWindow, 0, 0, 0
         ) { [weak self] _ in
             // A long press: let it through so press-and-hold still works.
-            guard let self, case .pending(_, let down) = self.phase else { return }
+            guard let self, case .pending(_, let down, let lastDrag) = self.phase else { return }
             self.phase = .idle
             self.holdTimer = nil
-            down.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
-            down.post(tap: .cgSessionEventTap)
+            for event in [down, lastDrag].compactMap({ $0 }) {
+                event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
+                event.post(tap: .cgSessionEventTap)
+            }
         }
         CFRunLoopAddTimer(runLoop, timer, .commonModes)
         holdTimer = timer
@@ -502,12 +502,13 @@ final class InputHook {
         holdTimer = nil
     }
 
-    /// Posts the held-back press again, followed by `next` if given, in order.
+    /// Posts the held-back press and latest drag again, followed by `next` if
+    /// given, in order.
     private func flushPendingPress(proxy: CGEventTapProxy, then next: CGEvent? = nil) {
         cancelHoldTimer()
-        guard case .pending(_, let down) = phase else { return }
+        guard case .pending(_, let down, let lastDrag) = phase else { return }
         phase = .idle
-        for event in [down, next?.copy()].compactMap({ $0 }) {
+        for event in [down, lastDrag, next?.copy()].compactMap({ $0 }) {
             event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             event.tapPostEvent(proxy)
         }

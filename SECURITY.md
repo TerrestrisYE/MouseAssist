@@ -13,7 +13,7 @@ who forges a mouse gesture or edits its settings gets nothing more than "switch 
 | Event tap | One, at session level (`kCGSessionEventTap`), subscribed to exactly seven event types: left and right mouse down, dragged and up, and scroll wheel |
 | Keyboard | The tap **never sees keyboard events** |
 | Modifying events | Only the three vertical delta fields of scroll-wheel events |
-| Holding back events | Only mouse button events: a press for at most 80 ms while it may become a two-button gesture, and the events of a gesture itself (see below) |
+| Holding back events | Only mouse button events: a press for at most 40 ms while it may become a two-button gesture, and the events of a gesture itself (see below) |
 | Frontmost app | Reads the frontmost app's bundle identifier (`NSWorkspace`, no extra permission) only to compare it with a compiled-in exclusion list; while an excluded app is frontmost, button events pass through untouched. Not stored, not logged |
 | Keys it sends | Only the macOS default keys of a fixed allowlist of system shortcuts, hard-coded in the app (Mission Control, Application Windows, Show Desktop, Move Left/Right a Space, Move Focus to Next Window, Show Spotlight Search, Turn Dock Hiding On/Off, Switch to Desktop 1–9) |
 | Network | No networking code, no auto-update |
@@ -33,11 +33,11 @@ MouseAssist therefore holds each left or right press back while it may still bec
 - the other button goes down before anything below happens: it is a gesture (fired during the drag or on
   release, per the Trigger setting), and neither press nor anything until both buttons are up reaches
   an app;
-- the button is released, the pointer moves more than 5 points, or 80 ms pass: the original press is
-  posted again unchanged, followed by the event that ended the wait, so it is an ordinary click, drag or
+- the button is released or 40 ms pass: the original press and the latest drag position are posted
+  again unchanged, followed by the release if that ended the wait, so it is an ordinary click, drag or
   long press.
 
-Nothing is changed in events that reach apps; they only arrive up to 80 ms later. With Two-Button Drag
+Nothing is changed in events that reach apps; they only arrive up to 40 ms later. With Two-Button Drag
 Gestures turned off, or an excluded app frontmost, button events pass straight through.
 
 **Gestures pick from an allowlist, never from arbitrary keys.** Each direction can be set to one system

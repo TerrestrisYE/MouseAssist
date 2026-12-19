@@ -24,8 +24,8 @@ A small macOS menu bar utility that does two things:
 
    Ordinary clicks and single-button drags, left or right, still reach apps, so apps that use
    right-drag themselves keep it. To tell a two-button press from a one-button one, MouseAssist holds
-   each press back until the other button joins, the button is released, the pointer moves more than
-   5 points, or 80 ms pass, whichever comes first; then the press is posted again unchanged.
+   each press back until the other button joins, the button is released, or 40 ms pass, whichever
+   comes first; then the press (and the latest drag position) is posted again unchanged.
 
    Apps listed in `gestureExcludedBundleIDs` (`Sources/main.swift`, compiled in) get every button
    event untouched and with no wait while they are frontmost. It currently holds Kerbal Space Program.
@@ -59,10 +59,9 @@ cd MouseAssist
   macOS and has to be turned on under Keyboard Shortcuts → Mission Control first.
 - Arbitrary key combinations cannot be assigned, by design (see SECURITY.md).
 - macOS ignores ⌃↓ in fullscreen apps, so dragging down has no effect there.
-- While Two-Button Drag Gestures is on, a mouse button press reaches apps up to 80 ms late if the
-  pointer stays still and the button stays down (a quick click arrives on release, and a drag as soon
-  as it moves 5 points). Apps that need instant presses (games) belong in the exclusion list; or turn
-  the feature off from the menu.
+- While Two-Button Drag Gestures is on, a mouse button press, and the start of a drag, reaches apps
+  up to 40 ms late (a quicker click arrives on release). Apps that need instant presses (games) belong
+  in the exclusion list; or turn the feature off from the menu.
 - Apps that use a drag with both buttons held themselves no longer receive it.
 - Detecting the last Space uses a private, read-only macOS Spaces call. If a future macOS changes it,
   the edge glow stops appearing; switching itself is unaffected.
