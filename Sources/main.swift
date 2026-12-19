@@ -345,6 +345,10 @@ final class InputHook {
 
     fileprivate func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // Events went past unseen while the tap was off, so the release of
+            // a press we were holding back may already be gone. Drop that press
+            // instead of swallowing the drags and release of a later one.
+            resetTracking()
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
@@ -365,6 +369,12 @@ final class InputHook {
             origin = event.location
             pendingDown = event.copy()
             return nil
+
+        case .rightMouseDown:
+            // Gestures are off or the frontmost app keeps right-drags: this
+            // press passes through, and so must its drags and release, even if
+            // an earlier press was never seen to end.
+            resetTracking()
 
         case .rightMouseDragged where tracking:
             // Fire once, as soon as the drag is long enough and clearly heading
@@ -394,6 +404,12 @@ final class InputHook {
             break
         }
         return Unmanaged.passUnretained(event)
+    }
+
+    private func resetTracking() {
+        tracking = false
+        fired = false
+        pendingDown = nil
     }
 
     // Trackpad and Magic Mouse scrolls always carry a scroll or momentum phase;
