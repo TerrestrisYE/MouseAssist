@@ -10,11 +10,10 @@ APP=build/MouseAssist.app
 # A stable signing identity keeps the Accessibility grant valid across rebuilds.
 # Without one the app is signed ad hoc and has to be approved again after every build.
 if [[ -z ${SIGN_ID:-} ]]; then
-  if security find-identity -v -p codesigning | grep -q "Apple Development"; then
-    SIGN_ID="Apple Development"
-  else
-    SIGN_ID="-"
-  fi
+  # The certificate's hash, not its name: a renewed certificate has the same name
+  # as the revoked one, and codesign refuses an ambiguous name.
+  SIGN_ID=$(security find-identity -v -p codesigning | awk '/Apple Development/ && !/REVOKED/ {print $2; exit}')
+  SIGN_ID=${SIGN_ID:--}
 fi
 
 [[ -f Icon/AppIcon.icns ]] || swift Icon/make_icon.swift
