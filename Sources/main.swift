@@ -25,6 +25,7 @@ private let syntheticMarker: Int64 = 0x4D6F_7573
 private let gestureExcludedBundleIDs: Set<String> = [
     "unity.Squad.Kerbal Space Program",   // Kerbal Space Program: mouse-driven camera and editor
     "com.moonlight-stream.Moonlight",     // Moonlight: game streaming; the remote machine gets every click as is
+    "unity.Klei.Oxygen Not Included",     // Oxygen Not Included: clicks and drag-building without the wait
 ]
 
 private enum Direction: String, CaseIterable {
